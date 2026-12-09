@@ -9,6 +9,7 @@ that refresh's background-task/polling treatment.
 
 
 import json
+import re
 
 from sqlalchemy.orm import Session
 
@@ -18,6 +19,19 @@ from app.models.bundle_entitlement import BundleEntitlement
 from app.models.credential import SOURCE_STEAM, STATUS_ERROR, STATUS_OK, Credential
 from app.models.steam_game import SteamGame
 from app.timeutil import utcnow
+
+
+# Humble sometimes names a key "<Game> Steam Key" / "<Game> - Steam" /
+# "<Game> (Steam)" — the decoration isn't part of the game's title.
+_PLATFORM_SUFFIX = re.compile(r"[\s\-\u2013:(\[]*\bsteam(?:\s+(?:key|code))?\b[\s)\]]*$", re.IGNORECASE)
+
+
+def _title_matches(name: str, owned_titles: set[str]) -> bool:
+    """True if `name`, or `name` minus a trailing platform decoration, is a
+    library title (normalized)."""
+    candidates = {normalize(name), normalize(_PLATFORM_SUFFIX.sub("", name))}
+    candidates.discard("")
+    return not candidates.isdisjoint(owned_titles)
 
 
 class NotConnectedError(Exception):
@@ -54,7 +68,7 @@ def match_entitlements_to_steam(db: Session) -> int:
 
     examined = 0
     for row in db.query(BundleEntitlement).all():
-        title_match = normalize(row.key_name or "") in owned_titles
+        title_match = _title_matches(row.key_name or "", owned_titles)
         if row.steam_app_id is not None:
             examined += 1
             try:
