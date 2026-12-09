@@ -220,3 +220,20 @@ def test_match_entitlements_still_false_when_neither_id_nor_title_match(db):
 
     db.refresh(ent)
     assert ent.steam_owned is False
+
+
+def test_match_entitlements_ignores_a_trailing_steam_key_decoration(db):
+    db.add(SteamGame(appid=1, name="Cortex Command", playtime_forever_minutes=0, img_icon_url=""))
+    db.add(SteamGame(appid=2, name="Titan Quest", playtime_forever_minutes=0, img_icon_url=""))
+    ent = _steam_key(db, "Cortex Command Steam Key", appid=None)
+    other = _steam_key(db, "Titan Quest - Steam", appid=None, gamekey="GK3")
+    unrelated = _steam_key(db, "Humble Indie Bundle #3 Steam Key", appid=None, gamekey="GK4")
+    db.commit()
+
+    steam_sync.match_entitlements_to_steam(db)
+
+    for row in (ent, other, unrelated):
+        db.refresh(row)
+    assert ent.steam_owned is True
+    assert other.steam_owned is True
+    assert unrelated.steam_owned is None
