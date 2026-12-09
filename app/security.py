@@ -145,7 +145,7 @@ def _stored_password_hash(db: Session):
     except ValueError:
         if not _warned_unreadable:  # this runs on every request; say it once
             _warned_unreadable = True
-            logger.error(PASSWORD_UNREADABLE_MESSAGE)
+            logger.error("Saved login settings are unreadable: APP_SECRET_KEY has changed since they were stored.")
         return _UNREADABLE
     return payload.get("password_hash") if payload else None
 
