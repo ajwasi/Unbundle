@@ -37,3 +37,24 @@ jobs:
 
       - name: Run tests
         run: pytest -n auto
+
+  # Trial run on Python 3.14 (the image and the job above stay on 3.12). Allowed
+  # to fail: it only tells us whether every hash-locked dependency ships a 3.14
+  # wheel and whether the suite passes, ahead of any decision to move the image.
+  test-py314:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        run: "pip install --require-hashes --only-binary :all: --no-binary pbkdf2,pyaes -r requirements-dev.txt"
+
+      - name: Run tests
+        run: pytest -n auto
