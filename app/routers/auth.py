@@ -25,7 +25,13 @@ from app.oidc import (
     is_password_disabled,
 )
 from app.ratelimit import RateLimiter, rate_limit
-from app.security import SESSION_COOKIE_NAME, check_app_password, create_session_token
+from app.security import (
+    PASSWORD_UNREADABLE_MESSAGE,
+    SESSION_COOKIE_NAME,
+    check_app_password,
+    create_session_token,
+    password_unreadable,
+)
 from app.templates_env import templates
 
 router = APIRouter()
@@ -114,13 +120,15 @@ def _safe_next(value: str | None) -> str:
 
 @router.get("/login", response_class=HTMLResponse)
 def login_page(request: Request, next: str = "/", db: Session = Depends(get_db)):
-    return templates.TemplateResponse(request, "auth/login.html", _login_context(db, next, None))
+    error = PASSWORD_UNREADABLE_MESSAGE if password_unreadable(db) else None
+    return templates.TemplateResponse(request, "auth/login.html", _login_context(db, next, error))
 
 
 @router.post("/login", dependencies=[Depends(rate_limit(_login_limiter, "login")), Depends(require_csrf)])
 def login_submit(request: Request, password: str = Form(...), next: str = Form("/"), db: Session = Depends(get_db)):
     if is_password_disabled(db) or not check_app_password(password, db):
-        context = _login_context(db, next, "Incorrect password")
+        error = PASSWORD_UNREADABLE_MESSAGE if password_unreadable(db) else "Incorrect password"
+        context = _login_context(db, next, error)
         return templates.TemplateResponse(request, "auth/login.html", context, status_code=401)
     response = _redirect_to_next(request, next)
     response.set_cookie(
