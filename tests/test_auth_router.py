@@ -385,3 +385,53 @@ def test_safe_next_keeps_path_and_query():
     from app.routers.auth import _safe_next
 
     assert _safe_next("/steam?name=x&sort=title#frag") == "/steam?name=x&sort=title"
+
+
+def _save_unreadable_password(db):
+    # A password stored under a different APP_SECRET_KEY than the one configured now.
+    db.add(
+        Credential(
+            source=SOURCE_APP_AUTH,
+            encrypted_payload=encrypt_json({"password_hash": "x"}, secret_key="some-other-secret-key"),
+            status=STATUS_OK,
+        )
+    )
+    db.commit()
+
+
+def test_unreadable_stored_password_shows_a_clear_login_message_not_a_500(client, db):
+    _save_unreadable_password(db)
+
+    resp = client.get("/login")
+
+    assert resp.status_code == 200
+    assert "APP_SECRET_KEY has changed" in resp.text
+    assert "set-password" in resp.text
+
+
+def test_unreadable_stored_password_never_falls_back_to_app_password(client, db):
+    _save_unreadable_password(db)
+
+    resp = client.post("/login", data={"password": "test-password", "next": "/"}, follow_redirects=False)
+
+    assert resp.status_code == 401
+    assert "APP_SECRET_KEY has changed" in resp.text
+    assert "unbundle_session" not in resp.cookies
+
+
+def test_unreadable_stored_password_still_counts_as_configured_so_setup_stays_closed(client, db):
+    _save_unreadable_password(db)
+
+    # Treated as "no password set" this would open /setup to anyone.
+    resp = client.get("/setup", follow_redirects=False)
+
+    assert resp.status_code == 303
+
+
+def test_unreadable_stored_password_does_not_break_protected_pages(client, db):
+    _save_unreadable_password(db)
+
+    resp = client.get("/", follow_redirects=False)
+
+    assert resp.status_code == 303
+    assert "/login" in resp.headers["location"]

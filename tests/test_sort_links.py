@@ -37,3 +37,19 @@ def test_sort_header_link_keeps_filters_target_and_flips_direction(template, col
     assert f"&sort={column}&dir=desc\"" in link
     assert f'hx-target="{target}" hx-swap="outerHTML"' in link
     assert "&#9650;" in link  # ascending arrow on the active column
+
+
+@pytest.mark.parametrize("template,column,filters,prefix,target", CASES)
+def test_sort_header_link_cycles_to_cleared_on_the_third_click(template, column, filters, prefix, target):
+    def link_for(sort, direction):
+        context = {"sort": sort, "dir": direction, "books": [], "games": [], "bundles": [], "items": [], "rows": [], "filtered_total_spent": 0, **filters}
+        html = _env.get_template(template).render(context)
+        start = html.index(f'hx-get="{prefix}')
+        return html[start : html.index("</a>", start)]
+
+    # Not the active column: first click sorts ascending.
+    assert "&sort=" + column + "&dir=asc" in link_for("zzz-other", "asc")
+    # Active descending: the next click drops the sort params entirely.
+    cleared = link_for(column, "desc")
+    assert "&sort=" not in cleared.split('hx-target')[0]
+    assert "&#9660;" in cleared  # descending arrow still shown until cleared

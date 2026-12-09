@@ -14,13 +14,16 @@
 {# A sortable column header for an htmx-swapped table. `base_url` is the page's
    URL with its current filters already applied (and already URL-encoded by
    the caller — it is output unescaped so the query string stays intact);
-   this adds the sort column and flips direction on a repeat click. Not
+   this adds the sort column and cycles ascending -> descending -> cleared on
+   repeat clicks (the third click drops the sort params, so the page falls
+   back to its own default order — same behaviour as cycle_sort_th below). Not
    imported "with context", so everything it needs is passed in. #}
 {% macro sort_link(base_url, target, col, label, sort, dir) %}
-{% set next_dir = 'desc' if sort == col and dir == 'asc' else 'asc' %}
+{% set active = sort == col %}
 <a href="#"
-   hx-get="{{ base_url }}&sort={{ col }}&dir={{ next_dir }}"
-   hx-target="{{ target }}" hx-swap="outerHTML">
+   hx-get="{{ base_url }}{% if not active %}&sort={{ col }}&dir=asc{% elif dir == 'asc' %}&sort={{ col }}&dir=desc{% endif %}"
+   hx-target="{{ target }}" hx-swap="outerHTML"
+   title="{{ 'Sorted ascending. Click for descending.' if active and dir == 'asc' else ('Sorted descending. Click to clear.' if active else 'Click to sort') }}">
   {{ label }}{% if sort == col %} {{ ('&#9650;' if dir == 'asc' else '&#9660;') | safe }}{% endif %}
 </a>
 {% endmacro %}

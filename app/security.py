@@ -11,6 +11,7 @@ import functools
 import hashlib
 import hmac
 import json
+import logging
 import os
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -19,6 +20,8 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models.credential import SOURCE_APP_AUTH, Credential
+
+logger = logging.getLogger(__name__)
 
 SESSION_COOKIE_NAME = "unbundle_session"
 SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30  # 30 days
@@ -122,9 +125,33 @@ def verify_password_hash(candidate: str, stored: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
-def _stored_password_hash(db: Session) -> str | None:
-    payload = Credential.get_payload(db, SOURCE_APP_AUTH)
+# Returned by _stored_password_hash() when a password IS stored but can't be
+# decrypted (APP_SECRET_KEY changed since it was saved). Deliberately not None:
+# "no password set" would make the app look unconfigured and open /setup to
+# anyone, so an unreadable password must count as set-but-unverifiable.
+_UNREADABLE = object()
+_warned_unreadable = False
+
+PASSWORD_UNREADABLE_MESSAGE = (
+    "The saved password can't be read because APP_SECRET_KEY has changed since it was set. "
+    "Restore the previous key, or run `python -m app.cli set-password` to set a new password."
+)
+
+
+def _stored_password_hash(db: Session):
+    global _warned_unreadable
+    try:
+        payload = Credential.get_payload(db, SOURCE_APP_AUTH)
+    except ValueError:
+        if not _warned_unreadable:  # this runs on every request; say it once
+            _warned_unreadable = True
+            logger.error("Saved login settings are unreadable: APP_SECRET_KEY has changed since they were stored.")
+        return _UNREADABLE
     return payload.get("password_hash") if payload else None
+
+
+def password_unreadable(db: Session) -> bool:
+    return _stored_password_hash(db) is _UNREADABLE
 
 
 def has_db_password(db: Session) -> bool:
@@ -145,6 +172,8 @@ def check_app_password(candidate: str, db: Session) -> bool:
     Falls back to the env-var plaintext comparison otherwise (unchanged original behavior).
     """
     stored_hash = _stored_password_hash(db)
+    if stored_hash is _UNREADABLE:
+        return False  # never fall back to APP_PASSWORD: the stored password still takes precedence
     if stored_hash:
         return verify_password_hash(candidate, stored_hash)
     return bool(settings.app_password) and hmac.compare_digest(candidate, settings.app_password)
